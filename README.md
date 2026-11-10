@@ -1,0 +1,55 @@
+# Catnap Roundup
+
+A cozy little arcade game: herd every cat into bed before its timer runs out.
+One to three players, 30 levels across three maps, and a bonus round on the moon.
+
+![The Cozy Room](docs/cozy-room.png)
+![Moon bonus round](docs/moon-bonus.png)
+
+## How to play
+
+- **Mouse:** click the floor to walk there, then click a cat inside your circle to send it to bed.
+- **Controller:** left stick or d-pad to move, X (or A) to catch the nearest cat in your circle.
+- Every cat has its own timer. Get them all into the bed before any timer hits zero.
+- **Multiplayer:** player 1 uses the mouse; players 2 and 3 each need a controller. Most points wins.
+
+### Points and the moon bonus
+
+| What | Points |
+| --- | --- |
+| Cat tucked in | 10 + seconds left on its timer |
+| Moon shard | 25 |
+| Moon cat (bonus round) | 100 |
+| Every moon cat tucked in early | 20 per second left |
+
+Moon shards pop up at random during levels. Collect 10 and the next level you clear sends everyone
+to the moon in space suits for a 30-second bonus round. Points from a level only count once you clear it.
+
+## Download and run
+
+Grab the archive for your system from the Releases page. Nothing else needs installing.
+
+- **Windows (64-bit):** unzip `CatnapRoundup-windows-x64.zip` and run `CatnapRoundup.exe`.
+  Windows SmartScreen may warn about an unknown publisher: choose "More info", then "Run anyway".
+- **macOS:** unzip `CatnapRoundup-macos-arm64.zip` (Apple Silicon) or `CatnapRoundup-macos-x64.zip` (Intel).
+  The app is not notarized by Apple, so the first time, right-click it and choose "Open".
+  If macOS says the app is damaged, run `xattr -dr com.apple.quarantine "Catnap Roundup.app"` in Terminal.
+- **Linux (x64):** extract `CatnapRoundup-linux-x64.tar.gz` and run `CatnapRoundup/CatnapRoundup`.
+
+## Build from source
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+
+```bash
+cd desktop
+dotnet run                    # play straight from source
+./package.sh                  # build archives for all four platforms into desktop/release/
+./package.sh win-x64          # or just one: linux-x64, win-x64, osx-arm64, osx-x64
+```
+
+`package.sh` needs bash and `zip`, and can build every platform from Linux or macOS.
+
+## Credits
+
+- Built with [raylib](https://www.raylib.com/) through [Raylib-cs](https://github.com/raylib-cs/raylib-cs).
+- Font: Mochiy Pop One, under the SIL Open Font License (`desktop/assets/OFL.txt`).
