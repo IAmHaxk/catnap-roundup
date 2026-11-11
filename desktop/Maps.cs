@@ -10,10 +10,10 @@ namespace CatnapRoundup;
 
 static partial class Game
 {
-    static readonly string[] MapNames = { "Cozy Room", "Moon Garden", "Lantern Shrine", "The Moon" };
+    static readonly string[] MapNames = { "Cozy Room", "Moon Garden", "Lantern Shrine", "The Moon", "Mars" };
 
     // Every bed sits tight in a corner so its blocked area covers the corner itself.
-    static readonly Obstacle[] Beds = { new(838, 218, 92), new(122, 486, 92), new(838, 486, 92), new(122, 218, 92) };
+    static readonly Obstacle[] Beds = { new(838, 218, 92), new(122, 486, 92), new(838, 486, 92), new(122, 218, 92), new(122, 486, 92) };
 
     static readonly Obstacle Pond = new(400, 350, 66), StoneLantern = new(720, 236, 24), Boulder = new(760, 462, 34);
     static readonly Obstacle FoxL = new(330, 250, 26), FoxR = new(630, 250, 26), Drum = new(170, 430, 34), LampPost = new(790, 322, 24);
@@ -23,13 +23,15 @@ static partial class Game
 
     static void SetMap(int lvl)
     {
-        mapIndex = bonus ? 3 : Math.Clamp((lvl - 1) / 10, 0, 2);     // 3 = the moon bonus round (Moon.cs)
+        // 3 = the moon bonus round (Moon.cs), 4 = the Mars bonus round (Mars.cs)
+        mapIndex = mars ? 4 : bonus ? 3 : Math.Clamp((lvl - 1) / 10, 0, 2);
         Bed = Beds[mapIndex];
         Obstacles = mapIndex switch
         {
             0 => new[] { Bed, Plant, Table },
             1 => new[] { Bed, Pond, StoneLantern, Boulder },
             3 => new[] { Bed, Lander, MoonBoulder, Flag },
+            4 => new[] { Bed, Rover, MarsBoulder, MarsFlag },
             _ => new[] { Bed, FoxL, FoxR, Drum, LampPost }
         };
     }
@@ -71,14 +73,16 @@ static partial class Game
         if (mapIndex == 0) DrawRoom();
         else if (mapIndex == 1) DrawGarden();
         else if (mapIndex == 2) DrawShrine();
-        else DrawMoon();
+        else if (mapIndex == 3) DrawMoon();
+        else DrawMars();
     }
 
     static List<(float y, Action draw)> MapProps() => mapIndex switch
     {
         0 => new List<(float y, Action draw)> { (Plant.Y + 10, DrawPlant), (Table.Y + 6, DrawTable) },
         1 => new List<(float y, Action draw)> { (StoneLantern.Y + 8, DrawStoneLantern), (Boulder.Y + 6, DrawBoulder) },
-        3 => new List<(float y, Action draw)> { (Lander.Y + 10, DrawLander), (MoonBoulder.Y + 6, DrawMoonBoulder), (Flag.Y, DrawFlag) },
+        3 => new List<(float y, Action draw)> { (Lander.Y + 10, DrawLander), (MoonBoulder.Y + 6, DrawMoonBoulder), (Flag.Y, () => DrawFlag(Flag)) },
+        4 => new List<(float y, Action draw)> { (Rover.Y + 10, DrawRover), (MarsBoulder.Y + 6, DrawMarsBoulder), (MarsFlag.Y, () => DrawFlag(MarsFlag)) },
         _ => new List<(float y, Action draw)>
         {
             (FoxL.Y + 10, () => DrawFox(FoxL.X, FoxL.Y, 1)), (FoxR.Y + 10, () => DrawFox(FoxR.X, FoxR.Y, -1)),
@@ -390,7 +394,7 @@ static partial class Game
     // Vignette plus whatever drifts through the air on this map.
     static void DrawAmbience()
     {
-        Color dark = mapIndex == 0 ? new Color(70, 40, 50, 255) : new Color(34, 34, 78, 255);
+        Color dark = mapIndex == 0 ? new Color(70, 40, 50, 255) : mapIndex == 4 ? new Color(84, 36, 40, 255) : new Color(34, 34, 78, 255);
         float k = mapIndex == 0 ? 1f : 1.35f;
         DrawRectangleGradientV(0, 0, (int)W, 110, Fade(dark, 0.14f * k), Fade(dark, 0));
         DrawRectangleGradientV(0, (int)H - 130, (int)W, 130, Fade(dark, 0), Fade(dark, 0.20f * k));
@@ -436,6 +440,18 @@ static partial class Game
                 float x = Hash(i, 53) * W + Sin(clock * 0.4f + i) * 18;
                 float a = 0.3f + 0.3f * Sin(clock * 1.6f + i * 2.3f);
                 DrawStar(x, y, 0.5f + Hash(i, 54) * 0.4f, Fade(C("#fffbe6"), a));
+            }
+        }
+        else if (mapIndex == 4)
+        {
+            // dust blowing across the plain
+            for (int i = 0; i < 22; i++)
+            {
+                float sp = 40 + Hash(i, 61) * 50;
+                float x = (Hash(i, 62) * W + clock * sp) % W;
+                float y = WallH + 20 + Hash(i, 63) * (H - WallH - 30) + Sin(clock * 0.8f + i) * 8;
+                float a = 0.22f + 0.18f * Sin(clock * 1.4f + i * 2.3f);
+                Ell(x, y, 7 + Hash(i, 64) * 9, 1.3f, Fade(C("#ffd9b8"), a));
             }
         }
         else

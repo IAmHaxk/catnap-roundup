@@ -45,6 +45,7 @@ class Cat : Ent
     public CatState State = CatState.Free;
     public Vector2 From, Slot;
     public bool Sitting, Near, Late;
+    public bool Gold, Gone;             // Gold: rare cat worth 4x. Gone: ran off on Mars before being caught
 }
 
 class Particle { public float X, Y, Vx, Vy, Life; public bool Star; }
@@ -84,6 +85,9 @@ static partial class Game
         new(Pattern.Tabby,   C("#c99c70"), C("#9b7049"), C("#f6e6d0")),                              // brown tabby
         new(Pattern.Solid,   C("#655860"), C("#4d424a"), C("#655860"), C("#f4dc7a"), true)           // black
     };
+
+    // the rare golden cat (see GoldChance in Mars.cs)
+    static readonly Coat GoldCoat = new(Pattern.Solid, C("#f9d24e"), C("#e3ab2c"), C("#fff4c2"));
 
     // palette
     static readonly Color LineCol = C("#6b4a3f"), Ink = C("#5c4037"), Cream = C("#fbf3e4"), Paper = C("#f6e9d4");
@@ -209,11 +213,12 @@ static partial class Game
         int pc = multiplayer ? playerCount : 1;
         // 2 cats on level 1 rising to 14 on level 30, plus one per extra player.
         // Each level also shortens the timers a little (and speeds the cats up, see Update).
-        int count = bonus ? 8 + (pc - 1) * 3 : 2 + (level - 1) * 12 / 29 + (pc - 1);
+        int count = mars ? 6 + (pc - 1) * 2 : bonus ? 8 + (pc - 1) * 3 : 2 + (level - 1) * 12 / 29 + (pc - 1);
         float first = MathF.Max(6.5f, 9.5f - level * 0.1f);
         float step = MathF.Max(2.3f, 4 - level * 0.06f);
-        // the moon bonus has one shared clock instead of a timer per cat
-        var times = Enumerable.Range(0, count).Select(i => bonus ? BonusTime : first + step * i).ToArray();
+        // the moon bonus has one shared clock instead of a timer per cat; Mars cats get long staggered timers
+        var times = Enumerable.Range(0, count).Select(i => mars ? 9 + 2.5f * i : bonus ? BonusTime : first + step * i).ToArray();
+        marsTotal = count;
         for (int i = times.Length - 1; i > 0; i--)
         {
             int j = Rng.Next(i + 1);
@@ -233,8 +238,10 @@ static partial class Game
                 Coat = Coats[(offset + i * 3) % Coats.Length],
                 Flip = Rng.Next(2) == 0 ? 1 : -1,
                 T = times[i], TMax = times[i],
-                WanderA = Rand(0, MathF.PI * 2), WanderT = Rand(0.3f, 2), Phase = Rand(0, 10)
+                WanderA = Rand(0, MathF.PI * 2), WanderT = Rand(0.3f, 2), Phase = Rand(0, 10),
+                Gold = Rng.NextDouble() < GoldChance || (forceGold && i == 0)
             };
+            if (c.Gold) c.Coat = GoldCoat;
             bool placed = false;
             for (int tries = 0; tries < 80 && !placed; tries++)
             {
@@ -248,7 +255,7 @@ static partial class Game
             cats.Add(c);
         }
         particles.Clear(); floats.Clear();
-        shardList.Clear(); shardSpawnT = Rand(1.5f, 3.5f); bonusT = BonusTime;
+        shardList.Clear(); shardSpawnT = Rand(1.5f, 3.5f); rockSpawnT = Rand(2.5f, 5f); bonusT = BonusTime;
     }
 
     static void ShowOverlay(string title, string text, params (string label, Action act, bool enabled)[] buttons)
@@ -258,7 +265,7 @@ static partial class Game
 
     static void StartLevel(int n)
     {
-        bonus = false;
+        bonus = false; mars = false;
         SetupLevel(n);
         phase = Phase.Play;
         overlayVisible = false;
@@ -271,7 +278,7 @@ static partial class Game
         playerCount = Math.Clamp(count, 1, 3);
         multiplayer = playerCount > 1;
         nameFocus = -1;
-        shards = 0; Array.Clear(score);
+        shards = 0; rocks = 0; Array.Clear(score);
         for (int i = 0; i < 3; i++)
         {
             names[i] = names[i].Trim();
@@ -291,7 +298,8 @@ static partial class Game
     static void ShowRoundResult(Cat? late)
     {
         if (bonus) { ShowBonusResult(); return; }
-        string moon = BonusReady ? $" You found {ShardGoal} moon shards: time for a trip to the moon!" : "";
+        string moon = MoonReady ? $" You found {ShardGoal} moon shards: time for a trip to the moon!"
+            : MarsReady ? $" You found {RockGoal} mars rocks: time for a trip to Mars!" : "";
         if (!multiplayer)
         {
             if (phase == Phase.Won && level >= MaxLevel)
@@ -335,7 +343,7 @@ static partial class Game
 
     static void ShowMenu()
     {
-        multiplayer = false; bonus = false;
+        multiplayer = false; bonus = false; mars = false;
         SetupLevel(1);                                       // cats to look at behind the menu
         phase = Phase.Menu;
         ShowOverlay("Who's playing?", "",
@@ -348,7 +356,7 @@ static partial class Game
     // The menu follows controllers being plugged in or pulled out.
     static void RefreshMenu()
     {
-        const string basics = "Get every cat into bed before its timer runs out. Grab 10 moon shards for a bonus round on the moon. ";
+        const string basics = "Get every cat into bed before its timer runs out. Grab 10 moon shards for a bonus round on the moon, or 25 mars rocks for one on Mars. ";
         ovText = pads.Count == 0
             ? basics + "Click the floor to walk, then click a cat inside your circle. Plug in a controller for 2 players, or two controllers for 3."
             : basics + "Mouse: click the floor to walk, click a cat in your circle. Controller: left stick to move, X to catch. "
@@ -378,10 +386,15 @@ static partial class Game
     static void CatchCat(Cat c, Player by)
     {
         roundCats[by.Id]++;
-        AddPoints(by, bonus ? MoonCatPts : CatPts + (int)MathF.Ceiling(c.T), c.X, c.Y - 50);   // quick catches pay more
+        AddPoints(by, CatValue(c), c.X, c.Y - 50);
+        if (c.Gold)
+        {
+            floats.Add(new FloatText { X = c.X, Y = c.Y - 74, Text = $"golden cat! x{GoldMult}", Life = 1.6f });
+            Play(sShard);
+        }
         int inBed = cats.Count(k => k.State != CatState.Free);
         c.State = CatState.Hop; c.Hop = 0; c.From = V(c.X, c.Y);
-        c.Slot = BedSlot(inBed, cats.Count);
+        c.Slot = BedSlot(inBed, CatTotal);
         for (int i = 0; i < 4; i++)
             particles.Add(new Particle { X = c.X + Rand(-14, 14), Y = c.Y - 22, Vx = Rand(-30, 30), Vy = Rand(-90, -50), Life = 1 });
         for (int i = 0; i < 5; i++)
@@ -439,7 +452,7 @@ static partial class Game
         if (phase != Phase.Play) { foreach (var p in players) p.Moving = false; return; }
 
         UpdateShards(dt);
-        if (bonus)
+        if (bonus && !mars)
         {
             bonusT -= dt;
             if (bonusT <= 0)
@@ -489,7 +502,16 @@ static partial class Game
         foreach (var c in cats)
         {
             if (c.State != CatState.Free) { c.Near = false; continue; }
-            if (!bonus) c.T -= dt;
+            if (!bonus || mars) c.T -= dt;
+            if (c.T <= 0 && mars)
+            {
+                // Mars is a bonus round: a cat left too long just scampers off, nobody loses
+                c.Gone = true;
+                floats.Add(new FloatText { X = c.X, Y = c.Y - 66, Text = "ran off!", Life = 1.6f });
+                for (int i = 0; i < 6; i++)
+                    particles.Add(new Particle { X = c.X + Rand(-14, 14), Y = c.Y - Rand(0, 24), Vx = Rand(-90, 90), Vy = Rand(-90, -20), Life = 0.8f, Star = true });
+                continue;
+            }
             if (c.T <= 0)
             {
                 c.T = 0; c.Late = true; phase = Phase.Lost; overlayAt = clock + 0.9f;
@@ -541,6 +563,7 @@ static partial class Game
             if (d >= flee && !c.Sitting && MathF.Abs(c.X - ox) < 0.01f && MathF.Abs(c.Y - oy) < 0.01f) c.WanderT = 0;  // bumped a wall
             if (MathF.Abs(c.Vx) > 6) c.Flip = c.Vx > 0 ? 1 : -1;
         }
+        cats.RemoveAll(c => c.Gone);
     }
 
     // ---------- drawing primitives ----------
@@ -912,6 +935,7 @@ static partial class Game
         bool moving = eyes == Eyes.Open && speed > 20, fleeing = moving && speed > 95;
         float bob = moving ? -MathF.Abs(Sin(t * 13)) * 3 : Sin(t * 3) * 0.7f;
         if (bonus) bob = moving ? -MathF.Abs(Sin(t * 6)) * 11 : -3 + Sin(t * 2) * 3;     // moon hops
+        if (c.Gold) Glow(x, y + 4 * s, 46 * s, C("#ffe27a"), 0.55f + 0.15f * Sin(t * 4));
 
         Rlgl.PushMatrix();
         Rlgl.Translatef(x, y, 0);
@@ -946,11 +970,13 @@ static partial class Game
             }
         }
         Rlgl.PopMatrix();
+        if (c.Gold) GoldSparkle(x, y - 6 * s, s, t);
     }
 
     static void DrawSleepingCat(Cat c, float x, float y, float s)
     {
         var k = c.Coat; float t = clock + c.Phase;
+        if (c.Gold) Glow(x, y, 34 * s, C("#ffe27a"), 0.5f + 0.12f * Sin(t * 3));
         Rlgl.PushMatrix();
         Rlgl.Translatef(x, y, 0);
         Rlgl.Scalef(s * c.Flip, s * (1 + 0.03f * Sin(t * 2)), 1);
@@ -968,6 +994,16 @@ static partial class Game
         Rlgl.PopMatrix();
     }
 
+    // Twinkles circling a golden cat.
+    static void GoldSparkle(float x, float y, float s, float t)
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            float a = t * 1.6f + i * 2.1f;
+            DrawStar(x + Cos(a) * 27 * s, y + Sin(a * 1.3f) * 20 * s, (0.55f + 0.35f * Sin(t * 5 + i * 2)) * s, C("#fff3a8"));
+        }
+    }
+
     static void DrawTimer(Cat c)
     {
         float frac = c.T / c.TMax; bool urgent = c.T < 3;
@@ -980,6 +1016,8 @@ static partial class Game
         DrawRing(V(x, y), r - 4.5f, r, 0, 360, 48, C("#ecdcc6"));
         DrawRing(V(x, y), r - 4.5f, r, -90, -90 + 360 * MathF.Max(0.003f, frac), 48, col);
         Text(((int)MathF.Ceiling(c.T)).ToString(), x, y, 12.5f, urgent ? C("#d9534f") : Ink);
+        // on Mars the payout climbs as the timer drops, so show what the cat is worth right now
+        if (mars) TextO($"+{CatValue(c)}", x, y - r - 15, 17, C("#fff3bf"), LineCol, 2.2f);
     }
 
     // ---------- the players: chibi kids in animal onesies ----------
@@ -1203,7 +1241,7 @@ static partial class Game
 
         DrawAmbience();
 
-        if (!bonus) foreach (var c in cats) if (c.State == CatState.Free) DrawTimer(c);
+        if (!bonus || mars) foreach (var c in cats) if (c.State == CatState.Free) DrawTimer(c);
 
         foreach (var c in cats)
         {
@@ -1325,9 +1363,9 @@ static partial class Game
         else Text("Catnap Roundup", 58, 30, 28, Ink, center: false);
 
         float x = W - 20;
+        const float size = 17, pad = 12, h = 34;
         float Chip(string label, string value, Color bg, float iconW = 0)
         {
-            const float size = 17, pad = 15, h = 34;
             float lw = label.Length > 0 ? TextSize(label, size).X : iconW, vw = value.Length > 0 ? TextSize(value, size).X + 7 : 0;
             float w = lw + vw + pad * 2;
             x -= w;
@@ -1335,7 +1373,7 @@ static partial class Game
             if (label.Length > 0) Text(label, x + pad, (HUD - 3) / 2, size, Ink, center: false);
             if (value.Length > 0) Text(value, x + pad + lw + 7, (HUD - 3) / 2, size, RoseDeep, center: false);
             float left = x;
-            x -= 12;
+            x -= 8;
             return left;
         }
 
@@ -1347,15 +1385,23 @@ static partial class Game
         {
             for (int i = players.Count - 1; i >= 0; i--) Chip(names[i], (!bonus ? roundCats[i] : phase == Phase.Play ? roundPts[i] : earned[i]).ToString(), SuitCols[i]);
         }
-        else Chip("In bed", $"{cats.Count(c => c.State != CatState.Free)}/{cats.Count}", Cream);
-        if (bonus) Chip("Moon bonus", $"{(int)MathF.Ceiling(bonusT)}s", C("#dfe3f7"));
+        else Chip("In bed", $"{cats.Count(c => c.State != CatState.Free)}/{CatTotal}", Cream);
+        if (mars) Chip("Mars bonus", $"{cats.Count(c => c.State == CatState.Free)} left", C("#f7d9c8"));
+        else if (bonus) Chip("Moon bonus", $"{(int)MathF.Ceiling(bonusT)}s", C("#dfe3f7"));
         else
         {
             if (phase != Phase.Menu)
             {
-                // moon shards collected so far
-                float left = Chip("", $"{shards}/{ShardGoal}", shards >= ShardGoal ? C("#ffe9a3") : Cream, 24);
-                MoonRock(left + 15 + 12, (HUD - 3) / 2, 0.95f, 1);
+                // moon shards and mars rocks collected so far, side by side in one chip
+                string sv = $"{shards}/{ShardGoal}", rv = $"{rocks}/{RockGoal}";
+                float svW = TextSize(sv, size).X, rvW = TextSize(rv, size).X, cy = (HUD - 3) / 2;
+                bool ready = shards >= ShardGoal || rocks >= RockGoal;
+                float cx = Chip("", "", ready ? C("#ffe9a3") : Cream, 30 + svW + 14 + 30 + rvW) + pad;
+                MoonRock(cx + 12, cy, 0.95f, 1);
+                Text(sv, cx + 30, cy, size, RoseDeep, center: false);
+                cx += 30 + svW + 14;
+                MoonRock(cx + 12, cy, 0.95f, 1, true);
+                Text(rv, cx + 30, cy, size, RoseDeep, center: false);
             }
             Chip("Level", $"{level}/{MaxLevel}", Cream);
         }
@@ -1549,7 +1595,12 @@ static partial class Game
         // --win beds every cat, --shot FILE renders a few seconds of play to a PNG and exits
         int shardArg = Array.IndexOf(args, "--shards");
         if (shardArg >= 0 && shardArg + 1 < args.Length && int.TryParse(args[shardArg + 1], out int sn)) shards = Math.Clamp(sn, 0, ShardGoal);
-        if (args.Contains("--bonus") && phase == Phase.Play) StartBonus();
+        // --rocks N presets the mars rock count, --mars jumps to the Mars round, --gold makes the first cat golden
+        int rockArg = Array.IndexOf(args, "--rocks");
+        if (rockArg >= 0 && rockArg + 1 < args.Length && int.TryParse(args[rockArg + 1], out int rn)) rocks = Math.Clamp(rn, 0, RockGoal);
+        if (args.Contains("--gold") && phase == Phase.Play) { forceGold = true; SetupLevel(level); }
+        if (args.Contains("--bonus") && phase == Phase.Play) StartBonus(false);
+        if (args.Contains("--mars") && phase == Phase.Play) StartBonus(true);
         if (args.Contains("--win")) foreach (var c in cats.ToList()) CatchCat(c, players[0]);
         if (shot)
         {

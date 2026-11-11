@@ -5,7 +5,7 @@
 //
 // Points: a cat is worth 10 plus the seconds left on its timer, a shard 25, and a moon cat 100.
 // Tucking in every moon cat early also pays 20 a second for the time left. Points earned in a
-// level only count once it is cleared.
+// level only count once it is cleared. Mars rocks, the Mars round and golden cats are in Mars.cs.
 
 using System.Numerics;
 using Raylib_cs;
@@ -13,7 +13,7 @@ using static Raylib_cs.Raylib;
 
 namespace CatnapRoundup;
 
-class Shard { public float X, Y, Life, Age, Phase; }
+class Shard { public float X, Y, Life, Age, Phase; public bool Mars; }     // Mars: a mars rock (Mars.cs)
 
 static partial class Game
 {
@@ -40,7 +40,7 @@ static partial class Game
     // Called when a level (or the moon round) is cleared.
     static void BankPoints()
     {
-        int extra = bonus && cats.All(c => c.State != CatState.Free) ? (int)MathF.Ceiling(bonusT) * MoonSecondPts : 0;
+        int extra = bonus && !mars && cats.All(c => c.State != CatState.Free) ? (int)MathF.Ceiling(bonusT) * MoonSecondPts : 0;
         for (int i = 0; i < players.Count; i++)
         {
             earned[i] = roundPts[i] + extra;
@@ -60,27 +60,33 @@ static partial class Game
         catch { /* bests just won't persist */ }
     }
 
-    static bool BonusReady => shards >= ShardGoal && !bonus && level < MaxLevel;
+    static bool MoonReady => shards >= ShardGoal && level < MaxLevel;
 
+    // The moon goes first if both trips are ready; the other one follows straight after.
     static (string label, Action act, bool enabled) NextButton()
     {
-        if (BonusReady) return ("Moon bonus!", StartBonus, true);
+        if (MoonReady) return ("Moon bonus!", () => StartBonus(false), true);
+        if (MarsReady) return ("Mars bonus!", () => StartBonus(true), true);
         return (NextLabel(), () => StartLevel(level + 1), true);
     }
 
-    static void StartBonus()
+    static void StartBonus(bool toMars)
     {
-        bonus = true; shards = 0;
+        bonus = true; mars = toMars;
+        if (mars) rocks = 0; else shards = 0;
         SetupLevel(level);
         phase = Phase.Play;
         overlayVisible = false;
-        bannerText = "Moon Bonus"; bannerSub = $"Every space cat is worth {MoonCatPts} points!"; bannerT = 2.6f;
+        bannerText = mars ? "Mars Bonus" : "Moon Bonus";
+        bannerSub = mars ? "The lower a cat's timer, the more it pays. Don't let it hit zero!" : $"Every space cat is worth {MoonCatPts} points!";
+        bannerT = mars ? 3.6f : 2.6f;
     }
 
     static void ShowBonusResult()
     {
-        int n = players.Count, caught = cats.Count(c => c.State != CatState.Free);
-        string title = caught == cats.Count ? "Every moon cat tucked in!" : "Moon bonus over";
+        int n = players.Count, caught = cats.Count(c => c.State != CatState.Free), total = CatTotal;
+        string world = mars ? "Mars" : "moon", World = mars ? "Mars" : "Moon";
+        string title = caught == total ? $"Every {world} cat tucked in!" : $"{World} bonus over";
         string text;
         if (multiplayer)
         {
@@ -91,13 +97,14 @@ static partial class Game
             if (leaders.Count == 1 && top > 0)
             {
                 roundsWon[leaders[0]]++;
-                title = $"{names[leaders[0]]} wins the moon bonus";
+                title = $"{names[leaders[0]]} wins the {world} bonus";
             }
-            text = $"Moon points: {Tally(earned)}. Rounds won so far: {Tally(roundsWon)}. Points: {Tally(score)}.";
+            text = $"{World} points: {Tally(earned)}. Rounds won so far: {Tally(roundsWon)}. Points: {Tally(score)}.";
         }
-        else text = $"You tucked in {caught} of {cats.Count} moon cats for {earned[0]} points"
-            + (caught == cats.Count ? ", time bonus included" : "") + $". Score: {score[0]}. Find {ShardGoal} more moon shards to come back.";
-        ShowOverlay(title, text, (NextLabel(), () => StartLevel(level + 1), true), ("Menu", ShowMenu, true));
+        else text = $"You tucked in {caught} of {total} {world} cats for {earned[0]} points"
+            + (!mars && caught == total ? ", time bonus included" : "") + $". Score: {score[0]}. "
+            + (mars ? $"Find {RockGoal} more mars rocks to come back." : $"Find {ShardGoal} more moon shards to come back.");
+        ShowOverlay(title, text, NextButton(), ("Menu", ShowMenu, true));
     }
 
     // ---------- shards ----------
@@ -112,34 +119,54 @@ static partial class Game
             var s = shardList[i];
             var by = players.FirstOrDefault(p => Dist(p.X, p.Y, s.X, s.Y) < 30);
             if (by == null) continue;
-            roundPts[by.Id] += ShardPts;
+            int pts = s.Mars ? RockPts : ShardPts;
+            roundPts[by.Id] += pts;
             shardList.RemoveAt(i);
-            shards = Math.Min(ShardGoal, shards + 1);
+            string msg;
+            if (s.Mars)
+            {
+                rocks = Math.Min(RockGoal, rocks + 1);
+                msg = rocks < RockGoal ? $"mars rock {rocks}/{RockGoal}" : level < MaxLevel ? "mars bonus ready!" : $"all {RockGoal} rocks!";
+            }
+            else
+            {
+                shards = Math.Min(ShardGoal, shards + 1);
+                msg = shards < ShardGoal ? $"moon shard {shards}/{ShardGoal}" : level < MaxLevel ? "moon bonus ready!" : $"all {ShardGoal} shards!";
+            }
             for (int k = 0; k < 7; k++)
                 particles.Add(new Particle { X = s.X + Rand(-12, 12), Y = s.Y - Rand(0, 20), Vx = Rand(-80, 80), Vy = Rand(-100, -20), Life = 0.9f, Star = true });
-            string msg = (shards < ShardGoal ? $"moon shard {shards}/{ShardGoal}" : level < MaxLevel ? "moon bonus ready!" : "all 10 shards!") + $"  +{ShardPts}";
-            floats.Add(new FloatText { X = s.X, Y = s.Y - 40, Text = msg, Life = 1.5f });
+            floats.Add(new FloatText { X = s.X, Y = s.Y - 40, Text = msg + $"  +{pts}", Life = 1.5f });
             Play(sShard);
         }
-        if (shards >= ShardGoal) { shardList.Clear(); return; }
+        if (shards >= ShardGoal) shardList.RemoveAll(s => !s.Mars);
+        if (rocks >= RockGoal) shardList.RemoveAll(s => s.Mars);
+        SpawnPickup(dt, false);
+        SpawnPickup(dt, true);
+    }
 
-        shardSpawnT -= dt;
-        if (shardSpawnT > 0 || shardList.Count >= 2) return;
-        shardSpawnT = Rand(4f, 7f);
+    // Shards and mars rocks each keep their own spawn clock, with at most two of a kind on the floor.
+    static void SpawnPickup(float dt, bool isMars)
+    {
+        if (isMars ? rocks >= RockGoal : shards >= ShardGoal) return;
+        ref float t = ref (isMars ? ref rockSpawnT : ref shardSpawnT);
+        t -= dt;
+        if (t > 0 || shardList.Count(s => s.Mars == isMars) >= 2) return;
+        t = isMars ? Rand(3f, 6f) : Rand(4f, 7f);
         for (int tries = 0; tries < 40; tries++)
         {
             float x = Rand(BL + 30, BR - 30), y = Rand(BT + 30, BB - 30);
             if (Obstacles.Any(o => Dist(x, y, o.X, o.Y) < o.R + 22)) continue;
             if (players.Any(p => Dist(x, y, p.X, p.Y) < 130)) continue;
-            shardList.Add(new Shard { X = x, Y = y, Life = ShardLife, Phase = Rand(0, 6) });
+            if (shardList.Any(s => Dist(x, y, s.X, s.Y) < 50)) continue;
+            shardList.Add(new Shard { X = x, Y = y, Life = ShardLife, Phase = Rand(0, 6), Mars = isMars });
             break;
         }
     }
 
-    // A lumpy little moon rock centred on (x, y).
-    static void MoonRock(float x, float y, float s, float a)
+    // A lumpy little moon rock centred on (x, y); rusty red when it is a mars rock.
+    static void MoonRock(float x, float y, float s, float a, bool red = false)
     {
-        Color line = Fade(LineCol, a), body = Fade(C("#dcd9d2"), a), lite = Fade(C("#f4f1e8"), a), dark = Fade(C("#b5b0aa"), a);
+        Color line = Fade(LineCol, a), body = Fade(C(red ? "#d9765a" : "#dcd9d2"), a), lite = Fade(C(red ? "#f0a184" : "#f4f1e8"), a), dark = Fade(C(red ? "#ab4f3a" : "#b5b0aa"), a);
         (float dx, float dy, float rx, float ry, float rot)[] lumps = { (0, 0, 11, 8.5f, -12), (-6, 2.5f, 7, 6, 20), (6.5f, -2, 7, 6.5f, 10) };
         foreach (var l in lumps) Ell(x + l.dx * s, y + l.dy * s, l.rx * s + LW, l.ry * s + LW, line, l.rot);
         foreach (var l in lumps) Ell(x + l.dx * s, y + l.dy * s, l.rx * s, l.ry * s, body, l.rot);
@@ -155,8 +182,8 @@ static partial class Game
         float a = s.Life < 2 ? 0.35f + 0.65f * MathF.Abs(Sin(s.Life * 9)) : 1;      // blinks before it fades
         float y = s.Y - 6 + Sin(clock * 3 + s.Phase) * 3;
         Ell(s.X, s.Y + 12, 13 * pop, 4 * pop, Shadow(0.16f * a));
-        Glow(s.X, y, 34, C("#fff3c4"), a * (0.5f + 0.12f * Sin(clock * 4 + s.Phase)));
-        MoonRock(s.X, y, pop, a);
+        Glow(s.X, y, 34, C(s.Mars ? "#ffc9a0" : "#fff3c4"), a * (0.5f + 0.12f * Sin(clock * 4 + s.Phase)));
+        MoonRock(s.X, y, pop, a, s.Mars);
         float tw = 0.5f + 0.5f * Sin(clock * 5 + s.Phase);
         DrawStar(s.X + 13, y - 11, 0.9f * tw * pop, Fade(C("#fff6cf"), a));
         DrawStar(s.X - 14, y + 4, 0.6f * (1 - tw) * pop, Fade(C("#fff6cf"), a));
@@ -250,19 +277,21 @@ static partial class Game
         Ell(x - 19, y - 26, 2.4f, 2.4f, C("#7fba8c"));
     }
 
-    static void DrawMoonBoulder()
+    static void DrawMoonBoulder() => DrawBoulderAt(MoonBoulder, C("#b5b2c2"), C("#a9a6b8"), C("#c3c0cf"), C("#8f8ca1"));
+
+    static void DrawBoulderAt(Obstacle o, Color small, Color big, Color lite, Color dark)
     {
-        float x = MoonBoulder.X, y = MoonBoulder.Y;
+        float x = o.X, y = o.Y;
         Ell(x + 4, y + 18, 42, 11, Shadow(0.16f));
-        EllO(x + 28, y + 8, 13, 9, C("#b5b2c2"));
-        EllO(x, y - 8, 34, 27, C("#a9a6b8"));
-        Ell(x - 9, y - 17, 19, 11, C("#c3c0cf"));
-        Ell(x + 11, y - 4, 7, 4.5f, C("#8f8ca1")); Ell(x - 12, y + 4, 4.5f, 3, C("#8f8ca1")); Ell(x + 3, y + 9, 3, 2, C("#8f8ca1"));
+        EllO(x + 28, y + 8, 13, 9, small);
+        EllO(x, y - 8, 34, 27, big);
+        Ell(x - 9, y - 17, 19, 11, lite);
+        Ell(x + 11, y - 4, 7, 4.5f, dark); Ell(x - 12, y + 4, 4.5f, 3, dark); Ell(x + 3, y + 9, 3, 2, dark);
     }
 
-    static void DrawFlag()
+    static void DrawFlag(Obstacle at)
     {
-        float x = Flag.X, y = Flag.Y;
+        float x = at.X, y = at.Y;
         Ell(x + 2, y + 6, 10, 3.2f, Shadow(0.18f));
         Line(x, y + 5, x, y - 60, 4.4f, LineCol);
         Line(x, y + 5, x, y - 60, 1.8f, Cream);
@@ -274,7 +303,7 @@ static partial class Game
     // Big countdown for the last seconds of the bonus round.
     static void DrawBonusClock()
     {
-        if (!bonus || phase != Phase.Play || bonusT > 5) return;
+        if (!bonus || mars || phase != Phase.Play || bonusT > 5) return;
         float k = bonusT % 1f;
         TextO(((int)MathF.Ceiling(bonusT)).ToString(), W / 2, 176, 54 + k * 14, Fade(Cream, 0.5f + 0.5f * k), Fade(LineCol, 0.5f + 0.5f * k), 3);
     }

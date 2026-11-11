@@ -1,7 +1,7 @@
 # Catnap Roundup
 
 A cozy little arcade game: herd every cat into bed before its timer runs out.
-One to three players, 30 levels across three maps, and a bonus round on the moon.
+One to three players, 30 levels across three maps, and bonus rounds on the moon and on Mars.
 
 ![The Cozy Room](docs/cozy-room.png)
 ![Moon bonus round](docs/moon-bonus.png)
@@ -13,7 +13,7 @@ One to three players, 30 levels across three maps, and a bonus round on the moon
 - Every cat has its own timer. Get them all into the bed before any timer hits zero.
 - **Multiplayer:** player 1 uses the mouse; players 2 and 3 each need a controller. Most points wins.
 
-### Points and the moon bonus
+### Points and the bonus rounds
 
 | What | Points |
 | --- | --- |
@@ -21,9 +21,20 @@ One to three players, 30 levels across three maps, and a bonus round on the moon
 | Moon shard | 25 |
 | Moon cat (bonus round) | 100 |
 | Every moon cat tucked in early | 20 per second left |
+| Mars rock | 15 |
+| Mars cat (bonus round) | 50, plus 25 for every second its timer is under 10 |
+| Golden cat | 4x whatever that cat would have paid |
 
 Moon shards pop up at random during levels. Collect 10 and the next level you clear sends everyone
-to the moon in space suits for a 30-second bonus round. Points from a level only count once you clear it.
+to the moon in space suits for a 30-second bonus round.
+
+Mars rocks pop up the same way. Collect 25 and the next level you clear sends everyone to Mars. Every Mars cat
+has its own timer and pays more the lower that timer gets (up to 275 with one second left), but a cat whose
+timer reaches zero runs off and pays nothing. You cannot lose on Mars. If both trips are ready, the moon comes first.
+
+Very rarely (about 1 cat in 50) a cat turns up golden. Catch it for four times the points.
+
+Points from a level only count once you clear it.
 
 ## Download and run
 
