@@ -32,8 +32,9 @@ Grab the archive for your system from the Releases page. Nothing else needs inst
 - **Windows (64-bit):** unzip `CatnapRoundup-windows-x64.zip` and run `CatnapRoundup.exe`.
   Windows SmartScreen may warn about an unknown publisher: choose "More info", then "Run anyway".
 - **macOS:** unzip `CatnapRoundup-macos-arm64.zip` (Apple Silicon) or `CatnapRoundup-macos-x64.zip` (Intel).
-  The app is not notarized by Apple, so the first time, right-click it and choose "Open".
-  If macOS says the app is damaged, run `xattr -dr com.apple.quarantine "Catnap Roundup.app"` in Terminal.
+  The app is not notarized by Apple, so the first launch is blocked: open System Settings → Privacy & Security,
+  scroll down and click "Open Anyway" (on macOS 14 and earlier, right-click the app and choose "Open" instead).
+  If that does not work, run `xattr -dr com.apple.quarantine "Catnap Roundup.app"` in Terminal.
 - **Linux (x64):** extract `CatnapRoundup-linux-x64.tar.gz` and run `CatnapRoundup/CatnapRoundup`.
 
 ## Build from source

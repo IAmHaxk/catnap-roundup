@@ -28,8 +28,17 @@ for rid in "${rids[@]}"; do
             mv "$stage/CatnapRoundup" "$app/Contents/MacOS"
             cp packaging/Info.plist "$app/Contents/Info.plist"
             cp packaging/icon.icns "$app/Contents/Resources/icon.icns"
-            # Apple Silicon refuses unsigned code; an ad-hoc signature is enough (only possible on a Mac)
-            if command -v codesign >/dev/null; then codesign --force --deep --sign - "$app"; fi
+            # Non-code files inside Contents/MacOS get signed via extended attributes, which zip drops,
+            # leaving a broken signature. Keep assets in Resources and symlink them back for the game.
+            mv "$app/Contents/MacOS/assets" "$app/Contents/Resources/assets"
+            ln -s ../Resources/assets "$app/Contents/MacOS/assets"
+            # The bundle needs a sealed ad-hoc signature or macOS calls the download "damaged".
+            # codesign only exists on a Mac, so macOS archives built elsewhere must be signed before release.
+            if command -v codesign >/dev/null; then
+                codesign --force --deep --sign - "$app"
+            else
+                echo "WARNING: codesign not found; $app is not signed and macOS will report it as damaged." >&2
+            fi
             rm -f "release/CatnapRoundup-macos-${rid#osx-}.zip"
             (cd "$stage" && zip -qry "../../CatnapRoundup-macos-${rid#osx-}.zip" "Catnap Roundup.app")
             ;;
