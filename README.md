@@ -65,3 +65,7 @@ dotnet run                    # play straight from source
 
 - Built with [raylib](https://www.raylib.com/) through [Raylib-cs](https://github.com/raylib-cs/raylib-cs).
 - Font: Mochiy Pop One, under the SIL Open Font License (`desktop/assets/OFL.txt`).
+
+## License
+
+The game is released under the MIT License (see `LICENSE`). The font keeps its own license, listed above.
